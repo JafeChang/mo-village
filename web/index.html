@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>墨乡 · Mo Village</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,sans-serif;background:#1a1a2e;color:#e0e0e0;min-height:100vh}
+#app{max-width:480px;margin:0 auto;padding:12px}
+
+/* 主菜单 */
+#menu{text-align:center;padding-top:40px}
+#menu h1{font-size:2rem;margin-bottom:8px;color:#e8c97a}
+#menu .sub{color:#888;margin-bottom:24px}
+.btn{padding:10px 20px;border:1px solid #444;border-radius:6px;background:#2a2a3e;color:#e0e0e0;cursor:pointer;font-size:14px;transition:all .2s}
+.btn:hover{background:#3a3a5e;border-color:#e8c97a}
+.btn.primary{background:#e8c97a22;border-color:#e8c97a;color:#e8c97a}
+.btn.danger{background:#f4433622;border-color:#f44336;color:#f44336}
+.btn.sm{padding:4px 10px;font-size:12px}
+.save-item{display:flex;align-items:center;justify-content:space-between;padding:12px;margin:6px 0;border:1px solid #333;border-radius:6px;background:#222240}
+.save-item:hover{background:#2a2a4e}
+
+/* 游戏界面 */
+#game{display:none}
+#topbar{display:flex;justify-content:space-between;align-items:center;padding:8px 0;margin-bottom:8px;font-size:13px}
+#topbar .time{color:#e8c97a}
+#topbar .money{color:#4caf50}
+#topbar .stamina{color:#2196f3}
+#actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+#actions button{flex:1;min-width:60px}
+
+/* 田地 */
+#farm-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;margin-bottom:8px}
+.plot{aspect-ratio:1;border-radius:4px;border:2px solid #333;display:flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer;transition:all .2s}
+.plot.wasteland{background:#1a1a1a;border-color:#222}
+.plot.tilled{background:#3d2b1f;border-color:#5a3d2e}
+.plot.planted{background:#2d5a1e;border-color:#3d7a2e}
+.plot.growing{background:#2d5a1e;border-color:#4a9a3e;animation:pulse 2s infinite}
+.plot.harvestable{background:#c8a020;border-color:#e8c040;animation:glow 1s infinite}
+.plot.infested{box-shadow:inset 0 0 6px #f44336}
+.plot.weedy{box-shadow:inset 0 0 6px #8bc34a}
+@keyframes pulse{0%,100%{opacity:.8}50%{opacity:1}}
+@keyframes glow{0%,100%{box-shadow:0 0 4px #e8c040}50%{box-shadow:0 0 12px #e8c040}}
+
+/* 地点视图 */
+.location-view{display:none}
+.location-view.active{display:block}
+
+/* 商店 */
+.shop-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
+.shop-item{border:1px solid #333;border-radius:6px;padding:8px;text-align:center;background:#222240}
+.shop-item .name{font-weight:bold;font-size:13px;margin-bottom:2px}
+.shop-item .price{color:#e8c97a;font-size:11px;margin-bottom:4px}
+.shop-item .season{font-size:9px;color:#666}
+
+/* 矿洞/钓鱼占位 */
+.location-placeholder{text-align:center;padding:40px 20px;color:#666}
+.location-placeholder .icon{font-size:3rem;margin-bottom:12px}
+
+/* 日志 */
+#log-panel{border:1px solid #333;border-radius:6px;padding:8px;max-height:120px;overflow-y:auto;font-size:11px;font-family:monospace;color:#888;margin-bottom:8px}
+#log-panel .log-action{color:#4caf50}
+#log-panel .log-error{color:#f44336}
+
+/* AI 面板 */
+#ai-panel{display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px;border:1px solid #333;border-radius:6px;font-size:12px}
+#ai-panel .dot{width:8px;height:8px;border-radius:50%}
+#ai-panel .dot.on{background:#4caf50}
+#ai-panel .dot.off{background:#f44336}
+
+.dialog-overlay{position:fixed;inset:0;background:#000000aa;display:flex;align-items:center;justify-content:center;z-index:100}
+.dialog{background:#1a1a2e;border:1px solid #444;border-radius:8px;padding:20px;max-width:320px;width:90%}
+.dialog h3{margin-bottom:12px}
+.dialog input{width:100%;padding:8px;background:#111;border:1px solid #333;color:#fff;border-radius:4px;margin-bottom:12px}
+.dialog-btns{display:flex;gap:8px;justify-content:flex-end}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- 主菜单 -->
+  <div id="menu">
+    <h1>🏯 墨乡</h1>
+    <p class="sub">Mo Village · 田园生活</p>
+    <div id="save-list"></div>
+    <button class="btn primary" onclick="newSave()" style="margin-top:12px;width:100%">＋ 开始新游戏</button>
+  </div>
+
+  <!-- 游戏界面 -->
+  <div id="game">
+    <div id="topbar">
+      <span class="time" id="info-time">春 1日 6:00 晴</span>
+      <span class="money" id="info-money">💰500</span>
+      <span class="stamina" id="info-stamina">⚡100/100</span>
+    </div>
+    <!-- 导航 -->
+    <div style="display:flex;gap:4px;margin-bottom:2px;flex-wrap:wrap">
+      <button class="btn sm" id="nav-farm" onclick="doAction('navigate','farm')">🏡农场</button>
+      <button class="btn sm" id="nav-shop" onclick="doAction('navigate','shop')">🛒商店</button>
+      <button class="btn sm" id="nav-mine" onclick="doAction('navigate','mine')">⛏矿洞</button>
+      <button class="btn sm" id="nav-fishing" onclick="doAction('navigate','fishing')">🎣钓鱼</button>
+      <button class="btn sm" id="nav-home" onclick="doAction('navigate','home')">🏠家园</button>
+      <button class="btn sm" id="nav-forage" onclick="doAction('navigate','forage')">🌿采集</button>
+    </div>
+    <!-- 🏡 农场视图 -->
+    <div class="location-view active" id="view-farm">
+    <div id="actions">
+      <button class="btn sm" onclick="doAction('water_all')">💧浇水</button>
+      <button class="btn sm" onclick="doAction('till_all')">🔨开垦</button>
+      <button class="btn sm" onclick="doAction('harvest_all')">🌽收获</button>
+      <button class="btn sm" onclick="doAction('plant_any')">🌱种植</button>
+      <button class="btn sm" onclick="doAction('cure_all')">🐛除虫</button>
+      <button class="btn sm" onclick="doAction('weed_all')">🌿除草</button>
+      <button class="btn sm" onclick="doAction('rest')">😴睡觉</button>
+    </div>
+    <div id="farm-grid"></div>
+    </div>
+    
+    <!-- 🛒 商店视图 -->
+    <div class="location-view" id="view-shop">
+      <div style="font-size:12px;color:#888;margin-bottom:6px">🛒 <span style="color:#e8c97a">当季种子</span></div>
+      <div id="shop-grid" class="shop-grid"></div>
+    </div>
+
+    <!-- ⛏ 矿洞视图 -->
+    <div class="location-view" id="view-mine">
+      <div id="mine-info" style="font-size:12px;color:#e8c97a;margin-bottom:6px"></div>
+      <div style="display:flex;gap:4px;margin-bottom:6px">
+        <button class="btn sm primary" onclick="doAction('mine_dig')">⛏挖矿</button>
+        <button class="btn sm danger" onclick="doAction('mine_fight')">⚔战斗</button>
+        <button class="btn sm" onclick="doAction('mine_descend')">⬇下楼</button>
+      </div>
+      <div id="mine-grid" style="display:grid;grid-template-columns:repeat(6,1fr);gap:2px;margin-bottom:6px"></div>
+      <div id="mine-log" style="font-size:10px;color:#666"></div>
+    </div>
+
+    <!-- 🎣 钓鱼视图 -->
+    <div class="location-view" id="view-fishing">
+      <div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">
+        <button class="btn sm" id="spot-creek" onclick="doAction('fish','creek')">🌊溪流</button>
+        <button class="btn sm" id="spot-pond" onclick="doAction('fish','pond')">🪷池塘</button>
+        <button class="btn sm" id="spot-river" onclick="doAction('fish','river')">🏞江河</button>
+        <button class="btn sm" id="spot-mine_water" onclick="doAction('fish','mine_water')">🕳暗河</button>
+        <button class="btn sm" id="spot-waterfall" onclick="doAction('fish','waterfall')">💧瀑布</button>
+      </div>
+      <div id="fish-spot-info" style="font-size:11px;color:#888;margin-bottom:6px"></div>
+      <div id="fish-list" style="font-size:10px;max-height:200px;overflow-y:auto"></div>
+    </div>
+
+    <!-- 🏠 家园视图 -->
+    <div class="location-view" id="view-home">
+      <div style="font-size:12px;color:#e8c97a;margin-bottom:4px">🏠 家园</div>
+      <!-- 畜舍 -->
+      <div id="home-barns" style="margin-bottom:8px"></div>
+      <!-- 烹饪 -->
+      <div style="font-size:11px;color:#888;margin-bottom:2px">🍳 烹饪</div>
+      <div id="home-recipes" style="display:grid;grid-template-columns:repeat(2,1fr);gap:3px;margin-bottom:8px"></div>
+      <!-- 收集采集按钮 -->
+      <button class="btn sm" onclick="doAction('forage')" style="width:100%;margin-bottom:6px">🌿采集</button>
+    </div>
+
+    <!-- 🌿 采集视图 -->
+    <div class="location-view" id="view-forage">
+      <div style="font-size:12px;color:#e8c97a;margin-bottom:4px">🌿 采集</div>
+      <button class="btn sm primary" onclick="doAction('forage')" style="width:100%;margin-bottom:6px">🔍搜索采集物</button>
+      <div id="forage-result" style="font-size:10px;color:#888"></div>
+    </div>
+    
+    <!-- 背包 -->
+    <div id="inventory" style="border:1px solid #333;border-radius:6px;padding:4px 8px;margin-bottom:6px;font-size:10px;min-height:20px;color:#888"></div>
+
+    <div id="log-panel"></div>
+    <div id="ai-panel">
+      <span>🤖 AI 农夫</span>
+      <span class="dot off" id="ai-dot"></span>
+      <span id="ai-status">已停止</span>
+      <button class="btn sm primary" id="ai-btn" onclick="toggleAI()">启动</button>
+      <button class="btn sm" onclick="showAIKey()" title="设置 AI Key">🔑</button>
+      <button class="btn sm" onclick="backToMenu()">← 返回</button>
+    </div>
+    <div id="ai-thought" style="font-size:10px;color:#e8c97a;padding:2px 4px;font-style:italic"></div>
+    
+    <!-- Debug 面板 (URL 带 #debug 时显示) -->
+    <div id="debug-panel" style="display:none;margin-top:8px;border:1px solid #e8c97a44;border-radius:6px;overflow:hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:#e8c97a11;font-size:11px;color:#e8c97a">
+        <span>🐛 AI Debug</span>
+        <button class="btn sm" onclick="$('debug-log').innerHTML=''" style="font-size:10px">清空</button>
+      </div>
+      <div id="debug-log" style="max-height:300px;overflow-y:auto;padding:4px;font-size:10px;font-family:monospace;color:#aaa"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 新建存档弹窗 -->
+<div class="dialog-overlay" id="dlg-new-save" style="display:none">
+  <div class="dialog">
+    <h3>🆕 开始新游戏</h3>
+    <label style="font-size:12px;color:#888">存档名称</label>
+    <input id="inp-save-name" placeholder="我的田园" value="新存档">
+    <label style="font-size:12px;color:#888">🤖 DeepSeek API Key <span style="color:#666">(可选)</span></label>
+    <input id="inp-ai-key" placeholder="sk-..." type="password">
+    <p style="font-size:10px;color:#555;margin-bottom:12px">不填也可先玩，稍后可在游戏中设置</p>
+    <div class="dialog-btns">
+      <button class="btn" onclick="closeNewSave()">取消</button>
+      <button class="btn primary" onclick="confirmNewSave()">开始游戏</button>
+    </div>
+  </div>
+</div>
+
+<!-- AI Key 设置弹窗 -->
+<div class="dialog-overlay" id="dlg-ai-key" style="display:none">
+  <div class="dialog">
+    <h3>🤖 设置 AI Key</h3>
+    <label style="font-size:12px;color:#888">DeepSeek API Key</label>
+    <input id="inp-ai-key-set" placeholder="sk-..." type="password">
+    <p style="font-size:10px;color:#555;margin-bottom:12px">Key 仅保存在该存档中</p>
+    <div class="dialog-btns">
+      <button class="btn" onclick="closeAIKey()">取消</button>
+      <button class="btn primary" onclick="saveAIKey()">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let saveId = null
+let ws = null
+let state = null
+function apiBase() { return '' }  // same-origin
+
+function $(id) { return document.getElementById(id) }
+
+// ═══════════ 主菜单 ═══════════
+async function loadSaves() {
+  try {
+    const resp = await fetch('/api/saves')
+    const saves = await resp.json()
+    const el = $('save-list')
+    if (saves.length === 0) {
+      el.innerHTML = '<p style="color:#666;margin-top:24px">还没有存档</p>'
+      return
+    }
+    el.innerHTML = saves.map(s => `
+      <div class="save-item">
+        <div style="text-align:left;flex:1">
+          <div style="font-weight:bold">${s.name} ${s.ai_running ? '<span style="color:#4caf50;font-size:10px" title="AI农夫运行中">🤖●</span>' : ''}</div>
+          <div style="font-size:11px;color:#888">${new Date(s.updated_at).toLocaleString()}</div>
+        </div>
+        <div style="display:flex;gap:4px">
+          <button class="btn sm primary" onclick="loadGame('${s.id}')">进入</button>
+          <button class="btn sm danger" onclick="deleteSave('${s.id}')">删</button>
+        </div>
+      </div>
+    `).join('')
+  } catch(e) {
+    console.error(e)
+    $('save-list').innerHTML = '<p style="color:#f44336">无法连接服务器</p>'
+  }
+}
+
+function newSave() {
+  $('dlg-new-save').style.display = 'flex'
+}
+
+function closeNewSave() {
+  $('dlg-new-save').style.display = 'none'
+}
+
+async function confirmNewSave() {
+  const name = $('inp-save-name').value.trim() || '新存档'
+  const aiKey = $('inp-ai-key').value.trim()
+  $('dlg-new-save').style.display = 'none'
+  try {
+    const resp = await fetch('/api/saves', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name, ai_api_key: aiKey})
+    })
+    if (!resp.ok) throw new Error('服务器错误: ' + resp.status)
+    const data = await resp.json()
+    loadGame(data.save_id)
+  } catch(e) {
+    alert('创建失败: ' + e.message)
+  }
+}
+
+async function loadGame(id) {
+  saveId = id
+  routeToGame(id)
+}
+
+async function deleteSave(id) {
+  if (!confirm('确定删除？')) return
+  await fetch('/api/saves/' + id, {method: 'DELETE'})
+  loadSaves()
+}
+
+function backToMenu() {
+  if (ws) { try { ws.close() } catch(e) {} }
+  routeToMenu()
+}
+
+function showMenuView() {
+  $('game').style.display = 'none'
+  $('menu').style.display = 'block'
+  loadSaves()
+}
+
+async function showGameView() {
+  $('menu').style.display = 'none'
+  $('game').style.display = 'block'
+  $('debug-panel').style.display = location.hash.includes('debug') ? 'block' : 'none'
+
+  // 先用 REST 秒加载状态，避免等 WebSocket 握手白屏
+  try {
+    const resp = await fetch('/api/saves/' + saveId)
+    if (resp.ok) {
+      const data = await resp.json()
+      state = data.state
+      render()
+      // AI 状态：如果 DB 标记运行中但没 Key，提示用户
+      if (state.ai_farmer_enabled && !data.has_ai_key) {
+        log('💡 AI农夫已启用但未配置Key，点击🔑设置')
+      }
+    }
+  } catch(e) {
+    // REST 失败不影响后续 WebSocket 连接
+  }
+
+  connectWS()
+}
+
+// ═══════════ URL 路由 ═══════════
+function routeToGame(id) {
+  saveId = id
+  history.pushState({view: 'game', id}, '', '/game/' + id + (location.hash.includes('debug') ? '#debug' : ''))
+  showGameView()
+}
+
+function routeToMenu() {
+  if (ws) { try { ws.close() } catch(e) {} }
+  saveId = null
+  state = null
+  history.pushState({view: 'menu'}, '', '/')
+  showMenuView()
+}
+
+try {
+  window.addEventListener('popstate', function(e) {
+    if (e.state && e.state.view === 'game' && e.state.id) {
+      saveId = e.state.id
+      showGameView()
+    } else {
+      if (ws) { try { ws.close() } catch(e) {} }
+      saveId = null
+      state = null
+      showMenuView()
+    }
+  })
+} catch(e) { console.error('popstate init failed:', e) }
+
+// 启动路由
+function boot() {
+  var m = location.pathname.match(/^\/game\/([a-f0-9]+)$/)
+  if (m) {
+    saveId = m[1]
+    showGameView()
+  } else {
+    showMenuView()
+  }
+}
+
+// 确保 DOM 就绪后执行
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot)
+} else {
+  boot()
+}
+
+// ═══════════ WebSocket ═══════════
+function connectWS() {
+  if (ws) ws.close()
+  const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  ws = new WebSocket(wsProto + '//' + location.host + '/ws/' + saveId)
+  
+  ws.onopen = () => log('已连接到游戏服务器')
+  
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data)
+    if (msg.type === 'state') {
+      state = msg.data
+      render()
+    } else if (msg.type === 'result') {
+      log(msg.message)
+    } else if (msg.type === 'error') {
+      log('❌ ' + msg.message)
+    } else if (msg.type === 'ai_debug') {
+      renderDebug(msg.data)
+    }
+  }
+  
+  ws.onclose = () => log('连接已断开')
+  ws.onerror = () => log('连接错误')
+}
+
+async function doAction(action, target) {
+  // WS 优先，未连接时走 REST 降级
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({type: 'action', action, target: target || ''}))
+    return
+  }
+  if (!saveId) return
+  try {
+    const resp = await fetch('/api/saves/' + saveId + '/action', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action, target: target || ''})
+    })
+    const data = await resp.json()
+    log(data.result || data.detail || '操作完成')
+    state = data.state
+    render()
+  } catch(e) {
+    log('❌ 操作失败: ' + e.message)
+  }
+}
+
+async function buySeed(cropId) {
+  if (!saveId) return
+  try {
+    const resp = await fetch('/api/saves/' + saveId + '/action', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'buy_seeds', target: cropId})
+    })
+    const data = await resp.json()
+    log(data.result)
+    state = data.state
+    render()
+  } catch(e) {
+    log('❌ 购买失败: ' + e.message)
+  }
+}
+
+async function sellItem(cropId) {
+  await fetch('/api/saves/' + saveId + '/action', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({action: 'sell', target: cropId})
+  })
+  // refresh
+  const resp = await fetch('/api/saves/' + saveId)
+  const data = await resp.json()
+  state = data.state
+  render()
+}
+
+// ═══════════ 渲染 ═══════════
+function render() {
+  if (!state) return
+  try {
+  const p = state.player
+  $('info-time').textContent = LOC_NAMES[p.location] + ' · ' + SEASONS[state.season] + ' ' + state.day + '日 ' + state.hour + ':00 ' + WEATHER[state.weather]
+  $('info-money').textContent = '💰' + p.money
+  $('info-stamina').textContent = '⚡' + p.stamina + '/' + p.max_stamina
+
+  // 地点切换
+  const LOCS = ['farm','shop','mine','fishing','home','forage']
+  LOCS.forEach(loc => {
+    const el = $('view-' + loc)
+    if (el) el.className = 'location-view' + (p.location === loc ? ' active' : '')
+    const nav = $('nav-' + loc)
+    if (nav) nav.style.borderColor = p.location === loc ? '#e8c97a' : '#444'
+  })
+
+  // 农场视图
+  const grid = $('farm-grid')
+  grid.innerHTML = state.plots.map(plot => {
+    let cls = plot.state
+    if (plot.infested) cls += ' infested'
+    if (plot.weedy) cls += ' weedy'
+    const name = CROP_NAMES[plot.crop_id] || ''
+    const g = plot.growth > 0 ? ' ' + plot.growth + 'd' : ''
+    return `<div class="plot ${cls}" title="#${plot.id} ${name}${g}">${name ? name[0] : ''}</div>`
+  }).join('')
+
+  // 商店视图 — 当季种子
+  if (p.location === 'shop') {
+    const seasonCrops = (CROPS_BY_SEASON || {})[state.season] || []
+    $('shop-grid').innerHTML = seasonCrops.map(c => `
+      <div class="shop-item">
+        <div class="name">${c[1] || c[0]}</div>
+        <div class="price">${c[4]}文</div>
+        <div class="season">${c[3]}天成熟</div>
+        <button class="btn sm primary" onclick="buySeed('${c[0]}')" style="margin-top:6px;width:100%">购买</button>
+      </div>
+    `).join('') || '<p style="color:#666;grid-column:1/-1;text-align:center">该季节无可用种子</p>'
+  }
+
+  // 矿洞视图
+  if (p.location === 'mine' && state.mine) {
+    const m = state.mine
+    $('mine-info').innerHTML = '⛏ 第<b style="color:#e8c97a">' + m.current_floor + '</b>层 ' + (m.region ? m.region[3]+m.region[2] : '')
+    $('mine-grid').innerHTML = (m.grid || []).map(row =>
+      '<div>' + row.map(c => {
+        const icons = {P:'🧑', R:'🪨', E:'👾', D:'⬇', B:'👹', '.':'·'}
+        const cls = c==='P'?'color:#4fc3f7':c==='B'?'color:#f44336':c==='D'?'color:#4caf50':c==='E'?'color:#ff9800':'color:#555'
+        return '<span style="'+cls+'">'+ (icons[c]||c) +'</span>'
+      }).join('') + '</div>'
+    ).join('')
+  }
+
+  // 钓鱼视图
+  if (p.location === 'fishing') {
+    const spot = FISH_SPOTS[state.player.location] || FISH_SPOTS['creek']
+    $('fish-spot-info').textContent = '选择钓点开始钓鱼'
+  }
+
+  // 家园视图
+  if (p.location === 'home') {
+    const barns = state.barns || []
+    if (barns.length === 0) {
+      $('home-barns').innerHTML = '<p style="color:#666;font-size:11px">还没有畜舍 — <button class="btn sm primary" data-action="animal_build_barn" data-target="coop">建鸡舍(4000文)</button> <button class="btn sm primary" data-action="animal_build_barn" data-target="barn">建牲口棚(6000文)</button></p>'
+      // 委托事件
+      setTimeout(function() {
+        var btns = document.querySelectorAll('#home-barns [data-action]')
+        btns.forEach(function(b) { b.onclick = function() { doAction(b.dataset.action, b.dataset.target) } })
+      }, 0)
+    } else {
+      $('home-barns').innerHTML = barns.map((b,i) => {
+        const animals = (b.animals||[]).map(a =>
+          '<span style="margin:2px;padding:2px 4px;background:#2a2a3e;border-radius:3px;font-size:10px">' +
+          (a.sick?'🤒':'') + a.name + (a.fed?'✅':'⬜') + '</span>'
+        ).join('')
+        return '<div style="border:1px solid #333;border-radius:4px;padding:6px;margin-bottom:4px">' +
+          '<div style="font-size:11px;color:#e8c97a">' + (b.barn_type==='coop'?'🐔鸡舍':'🐄牲口棚') +
+          ' ' + (b.animals||[]).length + '/' + b.capacity + '</div>' +
+          '<div style="margin:4px 0">' + animals + '</div>' +
+          '<div style="display:flex;gap:3px">' +
+          '<button class="btn sm barn-feed">🌾喂食</button>' +
+          '<button class="btn sm barn-pet">✋抚摸</button>' +
+          '<button class="btn sm barn-collect">🧺收集</button>' +
+          '<button class="btn sm" onclick="showAnimalBuy(' + i + ')">+买动物</button>' +
+          '</div></div>'
+      }).join('')
+      // 委托事件
+      setTimeout(function() {
+        document.querySelectorAll('.barn-feed').forEach(function(b) { b.onclick = function() { doAction('animal_feed','hay') } })
+        document.querySelectorAll('.barn-pet').forEach(function(b) { b.onclick = function() { doAction('animal_pet') } })
+        document.querySelectorAll('.barn-collect').forEach(function(b) { b.onclick = function() { doAction('animal_collect') } })
+      }, 0)
+    }
+    // 烹饪
+    $('home-recipes').innerHTML = RECIPES_DATA.map(function(r) {
+      return '<div style="border:1px solid #333;border-radius:4px;padding:4px;font-size:10px">' +
+      '<div style="color:#e8c97a">' + r.name + '</div>' +
+      '<div style="color:#666">' + r.ingredients + '</div>' +
+      '<div style="color:#4caf50">+' + r.stamina + '体力</div>' +
+      '<button class="btn sm cook-btn" data-recipe="' + r.id + '" style="margin-top:2px;width:100%">烹饪</button>' +
+      '</div>'
+    }).join('')
+    setTimeout(function() {
+      document.querySelectorAll('.cook-btn').forEach(function(b) { b.onclick = function() { doAction('cook', b.dataset.recipe) } })
+    }, 0)
+  }
+
+  // AI 状态
+  if (state.ai_farmer_enabled) {
+    $('ai-dot').className = 'dot on'
+    $('ai-status').textContent = '运行中'
+    $('ai-btn').textContent = '停止'
+    $('ai-btn').className = 'btn sm danger'
+  } else {
+    $('ai-dot').className = 'dot off'
+    $('ai-status').textContent = '已停止'
+    $('ai-btn').textContent = '启动'
+    $('ai-btn').className = 'btn sm primary'
+  }
+
+  // AI 思考
+  $('ai-thought').textContent = state.ai_thought || ''
+
+  // 背包
+  const inv = state.inventory || {}
+  const items = Object.entries(inv).filter(([_,n]) => n > 0)
+  if (items.length > 0) {
+    $('inventory').innerHTML = '🎒 ' + items.map(([id,n]) => {
+      const name = CROP_NAMES[id] || id
+      return `<span onclick="sellItem('${id}')" title="点击出售" style="cursor:pointer;margin:0 4px;padding:2px 4px;background:#2a2a3e;border-radius:3px">${name}x${n}</span>`
+    }).join('')
+  } else {
+    $('inventory').innerHTML = '🎒 空空如也'
+  }
+  } catch(e) { log('❌ 渲染错误: ' + e.message) }
+}
+
+async function toggleAI() {
+  if (!saveId) return
+  const running = state && state.ai_farmer_enabled
+  const url = '/api/saves/' + saveId + '/ai-farmer/' + (running ? 'stop' : 'start')
+  try {
+    const resp = await fetch(url, {method: 'POST'})
+    const data = await resp.json()
+    log(data.message)
+    if (state) state.ai_farmer_enabled = !running
+    render()
+  } catch(e) {
+    log('❌ AI切换失败: ' + e.message)
+  }
+}
+
+function showAIKey() {
+  $('dlg-ai-key').style.display = 'flex'
+}
+
+function closeAIKey() {
+  $('dlg-ai-key').style.display = 'none'
+}
+
+async function saveAIKey() {
+  const key = $('inp-ai-key-set').value.trim()
+  $('dlg-ai-key').style.display = 'none'
+  if (!key) return
+  try {
+    const resp = await fetch('/api/saves/' + saveId + '/ai-key', {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ai_api_key: key})
+    })
+    if (!resp.ok) throw new Error('保存失败')
+    log('🤖 AI Key 已保存')
+  } catch(e) {
+    alert('保存 AI Key 失败: ' + e.message)
+  }
+}
+
+function log(msg) {
+  const el = $('log-panel')
+  el.innerHTML += `<div class="log-action">[${new Date().toLocaleTimeString()}] ${msg}</div>`
+  el.scrollTop = el.scrollHeight
+  if (el.children.length > 50) el.removeChild(el.firstChild)
+}
+
+// ═══════════ Debug 渲染 ═══════════
+function renderDebug(dbg) {
+  if (!$('debug-panel').style.display || $('debug-panel').style.display === 'none') return
+  const el = $('debug-log')
+  
+  let html = '<div style="border-bottom:1px solid #333;padding:4px 0;margin-bottom:4px">'
+  html += `<div><b style="color:#e8c97a">${dbg.timestamp||''}</b> `
+  html += `model=<span style="color:#4fc3f7">${dbg.model||'?'}</span> `
+  html += `HTTP ${dbg.http_status||'?'} `
+  html += `finish=<span style="color:#81c784">${dbg.finish_reason||'?'}</span></div>`
+  
+  // 解析方式
+  html += `<div>解析: <span style="color:${dbg.parse_method==='tool_calls'?'#4caf50':'#ff9800'}">${dbg.parse_method||'?'}</span></div>`
+  
+  // tool_calls 详情
+  if (dbg.tool_calls) {
+    dbg.tool_calls.forEach(tc => {
+      html += `<div style="color:#81c784">→ ${tc.function.name}(${tc.function.arguments||''})</div>`
+    })
+  } else if (dbg.func_name) {
+    html += `<div style="color:#81c784">→ ${dbg.func_name}(${JSON.stringify(dbg.func_args||{})})</div>`
+  }
+  
+  // content / reasoning
+  if (dbg.raw_content) {
+    html += `<div style="color:#aaa;max-height:40px;overflow:hidden" title="${dbg.raw_content.replace(/"/g,'&quot;')}">content: ${dbg.raw_content.substring(0,100)}</div>`
+  }
+  if (dbg.reasoning) {
+    html += `<div style="color:#ce93d8;max-height:40px;overflow:hidden">reasoning: ${dbg.reasoning.substring(0,100)}</div>`
+  }
+  
+  // usage
+  if (dbg.usage && Object.keys(dbg.usage).length) {
+    html += `<div style="color:#666">tokens: in=${dbg.usage.prompt_tokens||0} out=${dbg.usage.completion_tokens||0}</div>`
+  }
+  
+  // error / warning
+  if (dbg.error) {
+    html += `<div style="color:#f44336">❌ ${dbg.error}</div>`
+  }
+  if (dbg.warning) {
+    html += `<div style="color:#ff9800">⚠ ${dbg.warning}</div>`
+  }
+  
+  // 用户消息（折叠）
+  if (dbg.user_message) {
+    html += `<details style="color:#666;margin-top:2px"><summary>📤 发送给AI的状态</summary><pre style="font-size:9px;white-space:pre-wrap;color:#888">${dbg.user_message}</pre></details>`
+  }
+  
+  html += '</div>'
+  el.innerHTML = html + el.innerHTML
+  // 限制条数
+  while (el.children.length > 20) el.removeChild(el.lastChild)
+}
+
+// 食谱
+const RECIPES_DATA = [
+  {id:'stir_fry',name:'炒青菜',ingredients:'青菜×1',stamina:12},
+  {id:'honey_tea',name:'蜂蜜茶',ingredients:'茶+蜂蜜',stamina:15},
+  {id:'egg_rice',name:'蛋炒饭',ingredients:'蛋+稻谷',stamina:25},
+  {id:'roast_potato',name:'烤土豆',ingredients:'土豆×1',stamina:20},
+  {id:'roast_sweet_potato',name:'烤红薯',ingredients:'红薯×1',stamina:22},
+  {id:'pumpkin_pie',name:'南瓜饼',ingredients:'南瓜+小麦',stamina:30},
+  {id:'fish_soup',name:'鱼汤',ingredients:'鲫鱼+青菜',stamina:35},
+  {id:'miner_lunch',name:'矿工便当',ingredients:'稻+蛋+青菜',stamina:40},
+]
+
+// 鱼价表
+const FISH_SPOTS = {
+  creek:{name:'溪流',fish:'鲫鱼/鲢鱼/鲶鱼/鳟鱼/鳗鱼/龙鱼'},
+  pond:{name:'池塘',fish:'田螺/青蛙/泥鳅/乌龟/金甲龟'},
+  river:{name:'江河',fish:'鲈鱼/三文鱼/鲟鱼/梭鱼/江龙'},
+  mine_water:{name:'矿洞暗河',fish:'洞穴盲鱼/荧光鱼/深渊鳗/深渊巨蟒'},
+  waterfall:{name:'瀑布',fish:'岩鳗/瀑布鲤/翠龙'},
+}
+
+// 可购买的动物
+const ANIMAL_SHOP = [
+  {id:'chicken',name:'鸡',price:800,barn:'coop'},
+  {id:'quail',name:'鹌鹑',price:500,barn:'coop'},
+  {id:'duck',name:'鸭',price:1200,barn:'coop'},
+  {id:'rabbit',name:'兔',price:2000,barn:'coop'},
+  {id:'cow',name:'牛',price:1500,barn:'barn'},
+  {id:'goat',name:'山羊',price:4000,barn:'barn'},
+  {id:'sheep',name:'绵羊',price:8000,barn:'barn'},
+  {id:'pig',name:'猪',price:16000,barn:'barn'},
+]
+
+function showAnimalBuy(barnIdx) {
+  const barn = (state&&state.barns||[])[barnIdx]
+  const barnType = barn ? barn.barn_type : 'coop'
+  const animals = ANIMAL_SHOP.filter(a => a.barn === barnType)
+  const dlg = document.createElement('div')
+  dlg.className = 'dialog-overlay'
+  dlg.style.display = 'flex'
+  dlg.innerHTML = '<div class="dialog">' +
+    '<h3>🐾 购买动物</h3>' +
+    animals.map(function(a) { return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px;border-bottom:1px solid #333">' +
+      '<span>' + a.name + '</span><span style="color:#e8c97a">' + a.price + '文</span>' +
+      '<button class="btn sm primary" data-animal="' + a.id + '">买</button>' +
+    '</div>' }).join('') +
+    '<div style="margin-top:8px;text-align:right"><button class="btn close-dlg">关闭</button></div>' +
+    '</div>'
+  dlg.querySelectorAll('[data-animal]').forEach(function(btn) {
+    btn.onclick = function() { doAction('animal_buy', btn.dataset.animal); dlg.remove() }
+  })
+  dlg.querySelector('.close-dlg').onclick = function() { dlg.remove() }
+  document.body.appendChild(dlg)
+}
+
+const SEASONS = {spring:'🌸春', summer:'☀️夏', autumn:'🍂秋', winter:'❄️冬'}
+const WEATHER = {sunny:'☀️', rainy:'🌧', stormy:'⛈'}
+const CROP_NAMES = {cabbage:'青', radish:'萝', potato:'土', tea:'茶', sesame:'芝', watermelon:'瓜', rice:'稻', lotus_root:'莲', sweet_potato:'薯', pumpkin:'南'}
+const CROPS_BY_SEASON = {
+  spring:  [['cabbage','青菜',['spring'],3,35],['radish','萝卜',['spring'],4,55],['potato','土豆',['spring'],5,80],['tea','茶苗',['spring'],8,160]],
+  summer:  [['sesame','芝麻',['summer'],4,45],['watermelon','西瓜',['summer'],6,130],['rice','稻谷',['summer'],7,75],['lotus_root','莲藕',['summer'],8,170]],
+  autumn:  [['sweet_potato','红薯',['autumn'],5,95],['pumpkin','南瓜',['autumn'],7,180]],
+  winter:  []
+}
+const LOC_NAMES = {farm:'🏡农场', shop:'🛒商店', mine:'⛏矿洞', fishing:'🎣钓鱼', home:'🏠家园', forage:'🌿采集'}
+</script>
+</body>
+</html>
